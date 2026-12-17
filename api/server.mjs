@@ -77,26 +77,7 @@ async function sendEmail(to, subject, text) {
 }
 async function notifyOwner(subject, text) {
   if (!process.env.ADMIN_NOTIFICATION_EMAIL) { const error = new Error('Falta configurar el correo administrativo de notificaciones.'); error.statusCode = 503; throw error }
-  const emailResult = await sendEmail(process.env.ADMIN_NOTIFICATION_EMAIL, subject, text).then(() => true).catch(error => { console.error('No se pudo enviar el correo administrativo:', error); return false })
-  const smsConfigured = process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_FROM_NUMBER && process.env.ADMIN_NOTIFICATION_PHONE
-  const smsText = `${subject}\n${text.slice(0, 1300)}${text.length > 1300 ? '\n\nContenido completo enviado por correo.' : ''}`
-  const smsResult = smsConfigured ? await sendSms(smsText).then(() => true).catch(error => { console.error('No se pudo enviar el SMS administrativo:', error); return false }) : false
-  if (!emailResult || (smsConfigured && !smsResult)) { const error = new Error('No se pudo entregar el aviso a todos los canales configurados.'); error.statusCode = 502; throw error }
-  if (!smsConfigured) console.info('Aviso enviado por correo; SMS no configurado.')
-}
-async function sendSms(message) {
-  const accountSid = process.env.TWILIO_ACCOUNT_SID
-  const authToken = process.env.TWILIO_AUTH_TOKEN
-  const from = process.env.TWILIO_FROM_NUMBER
-  const to = process.env.ADMIN_NOTIFICATION_PHONE
-  if (!accountSid || !authToken || !from || !to) return false
-  const basicAuth = Buffer.from(`${accountSid}:${authToken}`).toString('base64')
-  const body = new URLSearchParams({ To: to, From: from, Body: message.slice(0, 1500) })
-  const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(accountSid)}/Messages.json`, {
-    method: 'POST', headers: { Authorization: `Basic ${basicAuth}`, 'Content-Type': 'application/x-www-form-urlencoded' }, body,
-    signal: AbortSignal.timeout(10_000),
-  })
-  if (!response.ok) { const error = new Error('El proveedor rechazó el SMS.'); error.statusCode = 502; throw error }
+  return sendEmail(process.env.ADMIN_NOTIFICATION_EMAIL, subject, text)
 }
 function requireAdmin(req, res, next) {
   const token = req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1]
