@@ -34,9 +34,18 @@ docker compose up --build
 
 La migración PostgreSQL inicial está en [api/schema.sql](api/schema.sql). [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) documenta límites y próximos módulos. No se han aprovisionado base remota, dominio, correo, mapas ni despliegue, por lo que no es un servicio público listo para datos personales.
 
-## Despliegue futuro
+## Despliegue gratuito en Netlify + Neon
 
-Usa Docker Compose para desarrollo local. Para publicar después, provisiona PostgreSQL administrado, define secretos de producción independientes, configura HTTPS y el proxy confiable, y despliega el Dockerfile. Verifica el healthcheck y las rutas administrativas antes de anunciar disponibilidad.
+La web está preparada para Netlify: el build produce el sitio y el panel `/admin.html`, y la API Express se ejecuta como una Netlify Function. PostgreSQL puede alojarse en Neon Free. Ambos planes tienen cuotas; revisa sus tableros de uso y exporta periódicamente los datos antes de usarlo con información importante.
+
+1. Crea un proyecto PostgreSQL gratuito en Neon y copia su connection string con SSL.
+2. Importa este repositorio desde GitHub en Netlify. Usa `pnpm build` como build command y `dist` como publish directory; Netlify puede leer estos valores de `netlify.toml`.
+3. En Netlify configura `DATABASE_URL` con la cadena privada de Neon, `DATABASE_SSL=true`, `ADMIN_EMAIL`, una `ADMIN_PASSWORD` larga y `ADMIN_SESSION_SECRET` aleatoria de al menos 32 caracteres.
+4. Despliega y revisa `/api/health` y `/admin.html`. No guardes las credenciales en Git ni las envíes por chat.
+
+Netlify Free incluye 300 créditos al mes con límite duro. Neon Free incluye 100 CU-horas, 1 GB de PostgreSQL y 5 GB de transferencia mensual; el cómputo se duerme después de cinco minutos sin actividad. Si se alcanzan los límites, el servicio o la base de datos pueden dejar de responder hasta el siguiente ciclo. Esto sirve para comenzar gratis, pero no equivale a disponibilidad garantizada para una organización.
+
+El plan de Render anterior no forma parte de este despliegue. No se ha creado ningún sitio público ni base de datos remota todavía.
 
 ## Marca
 

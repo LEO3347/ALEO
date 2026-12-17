@@ -15,7 +15,7 @@ const port = Number(process.env.PORT || 4000)
 const secret = process.env.ADMIN_SESSION_SECRET || ''
 const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase()
 const adminPassword = process.env.ADMIN_PASSWORD || ''
-const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: true } : undefined, max: 10, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000 })
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: true } : undefined, max: process.env.NETLIFY ? 1 : 10, idleTimeoutMillis: 30_000, connectionTimeoutMillis: 5_000, allowExitOnIdle: true })
 const root = path.dirname(fileURLToPath(import.meta.url))
 const tokenTtlSeconds = 8 * 60 * 60
 
@@ -101,10 +101,21 @@ app.use('/api', (_req, res) => res.status(404).json({ error: 'Ruta de API no enc
 app.get(/.*/, (_req, res) => res.sendFile(path.resolve(root, '../dist/index.html')))
 app.use((error, _req, res, _next) => { console.error('API error:', error); res.status(500).json({ error: 'Ocurrió un error interno.' }) })
 
-async function start() {
+let schemaReady
+export function initializeDatabase() {
+  if (!schemaReady) schemaReady = (async () => {
   if (secret.length < 32 || secret.startsWith('replace-') || adminPassword.length < 16 || adminPassword.startsWith('replace-') || !adminEmail || adminEmail.endsWith('@example.com')) throw new Error('Configura secretos reales: ADMIN_SESSION_SECRET (32+ caracteres), ADMIN_PASSWORD (16+) y ADMIN_EMAIL. No uses los marcadores de .env.example.')
   const schema = await readFile(path.join(root, 'schema.sql'), 'utf8')
   await pool.query(schema)
+  })().catch(error => { schemaReady = undefined; throw error })
+  return schemaReady
+}
+
+export { app }
+
+async function start() {
+  await initializeDatabase()
   app.listen(port, '0.0.0.0', () => console.log(`Aleo Huellitas API listening on ${port}`))
 }
-start().catch(error => { console.error(error.message); process.exit(1) })
+
+if (!process.env.NETLIFY) start().catch(error => { console.error(error.message); process.exit(1) })
