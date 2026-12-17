@@ -66,7 +66,7 @@ app.post('/api/admin/login', (req, res) => {
   res.json({ token: signSession(email), expiresIn: tokenTtlSeconds })
 })
 app.get('/api/campaigns', async (_req, res, next) => {
-  try { const result = await pool.query(`SELECT ${columns} FROM campaigns WHERE status = 'Publicada' AND event_date >= CURRENT_DATE ORDER BY event_date, start_time LIMIT 50`); res.set('Cache-Control', 'public, max-age=60'); res.json(result.rows) } catch (error) { next(error) }
+  try { const result = await pool.query(`SELECT ${columns} FROM campaigns WHERE status = 'Publicada' AND event_date >= (NOW() AT TIME ZONE 'America/Mexico_City')::date ORDER BY event_date, start_time LIMIT 50`); res.set('Cache-Control', 'public, max-age=60'); res.json(result.rows) } catch (error) { next(error) }
 })
 app.get('/api/admin/campaigns', requireAdmin, async (_req, res, next) => {
   try { const result = await pool.query(`SELECT ${columns} FROM campaigns ORDER BY event_date NULLS LAST, updated_at DESC LIMIT 100`); res.json(result.rows) } catch (error) { next(error) }

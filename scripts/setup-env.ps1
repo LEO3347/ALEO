@@ -11,5 +11,5 @@ $content = $content.Replace('replace-with-a-long-random-database-password', (New
 $content = $content.Replace('admin@example.com', $adminEmail)
 $content = $content.Replace('replace-with-at-least-16-random-characters', (New-HexSecret 24))
 $content = $content.Replace('replace-with-at-least-32-random-characters', (New-HexSecret 32))
-Set-Content -LiteralPath $envPath -Value $content -Encoding utf8NoBOM
+[IO.File]::WriteAllText($envPath, $content, [Text.UTF8Encoding]::new($false))
 Write-Host '.env creado con secretos aleatorios. Conserva el archivo privado y no lo subas a Git.'
