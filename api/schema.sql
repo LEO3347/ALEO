@@ -11,3 +11,14 @@ CREATE TABLE IF NOT EXISTS campaigns (
   CHECK (status <> 'Publicada' OR event_date IS NOT NULL)
 );
 CREATE INDEX IF NOT EXISTS campaigns_public_date_idx ON campaigns(event_date) WHERE status = 'Publicada';
+
+CREATE TABLE IF NOT EXISTS community_accounts (
+  id UUID PRIMARY KEY,
+  full_name TEXT NOT NULL CHECK (char_length(full_name) BETWEEN 3 AND 120),
+  birth_date DATE NOT NULL,
+  phone TEXT NOT NULL CHECK (char_length(phone) BETWEEN 8 AND 24),
+  email TEXT NOT NULL UNIQUE CHECK (char_length(email) <= 254),
+  password_hash TEXT NOT NULL,
+  privacy_consent_at TIMESTAMPTZ NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

@@ -5,7 +5,7 @@
 
 [functions]
   node_bundler = "esbuild"
-  external_node_modules = ["express", "express-rate-limit", "helmet", "pg", "serverless-http", "zod"]
+  external_node_modules = ["bcryptjs", "express", "express-rate-limit", "helmet", "pg", "serverless-http", "zod"]
   included_files = ["api/schema.sql"]
 
 [build.environment]
