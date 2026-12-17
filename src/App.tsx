@@ -53,7 +53,7 @@ export default function App() {
       const data = await response.json()
       if (!response.ok) throw new Error(data.error || 'No se pudo completar el acceso.')
       setModal(null)
-      notify(accountMode === 'register' ? 'Tu cuenta quedó registrada.' : `Bienvenido, ${data.account.fullName}.`)
+      notify(accountMode === 'register' ? 'Te enviamos un enlace para confirmar tu correo.' : `Bienvenido, ${data.account.fullName}.`)
     } catch (error) { setAccountError(error instanceof Error ? error.message : 'No se pudo completar el acceso.') }
     finally { setAccountBusy(false) }
   }

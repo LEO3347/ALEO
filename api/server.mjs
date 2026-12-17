@@ -3,7 +3,7 @@ import express from 'express'
 import helmet from 'helmet'
 import rateLimit from 'express-rate-limit'
 import pg from 'pg'
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto'
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import bcrypt from 'bcryptjs'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -13,6 +13,7 @@ import { z } from 'zod'
 const { Pool } = pg
 const app = express()
 const port = Number(process.env.PORT || 4000)
+const serverlessEnvironment = Boolean(process.env.NETLIFY || process.env.AWS_LAMBDA_FUNCTION_NAME)
 const secret = process.env.ADMIN_SESSION_SECRET || ''
 const adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase()
 const adminPassword = process.env.ADMIN_PASSWORD || ''
@@ -21,7 +22,7 @@ const root = path.dirname(fileURLToPath(import.meta.url))
 const tokenTtlSeconds = 8 * 60 * 60
 
 app.disable('x-powered-by')
-app.set('trust proxy', Number(process.env.TRUST_PROXY || 0))
+app.set('trust proxy', serverlessEnvironment ? 1 : Number(process.env.TRUST_PROXY || 0))
 app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc: ["'self'"], scriptSrc: ["'self'"], styleSrc: ["'self'", "'unsafe-inline'", 'https://fonts.googleapis.com'], fontSrc: ["'self'", 'https://fonts.gstatic.com'], imgSrc: ["'self'", 'data:', 'https://images.unsplash.com'], connectSrc: ["'self'"], objectSrc: ["'none'"], frameAncestors: ["'none'"] } } }))
 app.use(express.json({ limit: '64kb' }))
 app.use('/api/admin/login', rateLimit({ windowMs: 15 * 60_000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false }))
@@ -61,18 +62,22 @@ function accountToken(req) {
   const value = req.headers.cookie?.split(';').map(part => part.trim()).find(part => part.startsWith('aleo_account='))?.slice('aleo_account='.length)
   try { return decodeURIComponent(value || '') } catch { return '' }
 }
-async function notifyOwner(subject, text) {
-  const key = process.env.RESEND_API_KEY
-  const from = process.env.RESEND_FROM
-  const to = process.env.ADMIN_NOTIFICATION_EMAIL
-  if (!key || !from || !to) { const error = new Error('Falta configurar el servicio de correo de notificaciones.'); error.statusCode = 503; throw error }
-  const response = await fetch('https://api.resend.com/emails', {
+async function sendEmail(to, subject, text) {
+  const endpoint = process.env.GOOGLE_APPS_SCRIPT_URL
+  const token = process.env.GOOGLE_APPS_SCRIPT_TOKEN
+  if (!endpoint || !token || !to) { const error = new Error('Falta configurar el servicio de correo de notificaciones.'); error.statusCode = 503; throw error }
+  const response = await fetch(endpoint, {
     method: 'POST',
-    headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from, to: [to], subject, text }),
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, to, subject, text }),
     signal: AbortSignal.timeout(10_000),
   })
-  if (!response.ok) { const error = new Error('No se pudo entregar el aviso por correo.'); error.statusCode = 502; throw error }
+  const responseBody = await response.text()
+  if (!response.ok || !responseBody.includes('"ok":true')) { const error = new Error('No se pudo entregar el aviso por correo.'); error.statusCode = 502; throw error }
+}
+async function notifyOwner(subject, text) {
+  if (!process.env.ADMIN_NOTIFICATION_EMAIL) { const error = new Error('Falta configurar el correo administrativo de notificaciones.'); error.statusCode = 503; throw error }
+  return sendEmail(process.env.ADMIN_NOTIFICATION_EMAIL, subject, text)
 }
 function requireAdmin(req, res, next) {
   const token = req.get('authorization')?.match(/^Bearer (.+)$/i)?.[1]
@@ -112,31 +117,50 @@ app.post('/api/auth/register', async (req, res, next) => {
   if (!parsed.success) return res.status(400).json({ error: 'Revisa tus datos y acepta el aviso de privacidad.' })
   const profile = parsed.data
   if (!isAdult(profile.birthDate)) return res.status(400).json({ error: 'El registro está disponible para personas mayores de 18 años.' })
+  const verificationToken = randomBytes(32).toString('hex')
+  const verificationHash = createHash('sha256').update(verificationToken).digest('hex')
   const client = await pool.connect()
   try {
     const passwordHash = await bcrypt.hash(profile.password, 12)
     await client.query('BEGIN')
-    const result = await client.query(`INSERT INTO community_accounts (id,full_name,birth_date,phone,email,password_hash,privacy_consent_at)
-      VALUES ($1,$2,$3,$4,$5,$6,NOW()) RETURNING id,full_name,to_char(birth_date,'YYYY-MM-DD') AS birth_date,phone,email`, [randomUUID(),profile.fullName,profile.birthDate,profile.phone,profile.email,passwordHash])
-    const account = result.rows[0]
-    await notifyOwner('Nuevo registro de Aleo Huellitas', `Se registró una cuenta nueva.\n\nNombre: ${account.full_name}\nFecha de nacimiento: ${account.birth_date}\nTeléfono: ${account.phone}\nCorreo: ${account.email}\n\nLa contraseña no se incluye en este aviso.`)
+    await client.query(`INSERT INTO community_accounts (id,full_name,birth_date,phone,email,password_hash,privacy_consent_at,verification_token_hash,verification_expires_at)
+      VALUES ($1,$2,$3,$4,$5,$6,NOW(),$7,NOW()+INTERVAL '24 hours')`, [randomUUID(),profile.fullName,profile.birthDate,profile.phone,profile.email,passwordHash,verificationHash])
+    const forwardedProtocol = req.get('x-forwarded-proto')?.split(',')[0]?.trim()
+    const verificationUrl = `${process.env.PUBLIC_SITE_URL || `${forwardedProtocol || req.protocol}://${req.get('host')}`}/api/auth/verify?token=${verificationToken}`
+    await sendEmail(profile.email, 'Confirma tu cuenta — Aleo Huellitas', `Hola ${profile.fullName},\n\nConfirma tu correo y activa tu cuenta con este enlace (vence en 24 horas):\n${verificationUrl}\n\nSi no solicitaste esta cuenta, ignora este mensaje.`)
     await client.query('COMMIT')
-    setAccountCookie(res, signAccountSession(account.id, account.email))
-    res.status(201).json({ account: { id: account.id, fullName: account.full_name, email: account.email } })
+    res.status(202).json({ verificationSent: true })
   } catch (error) {
     await client.query('ROLLBACK')
     if (error?.code === '23505') return res.status(409).json({ error: 'Ya existe una cuenta con ese correo.' })
     next(error)
   } finally { client.release() }
 })
+app.get('/api/auth/verify', async (req, res, next) => {
+  const token = typeof req.query.token === 'string' && /^[a-f0-9]{64}$/.test(req.query.token) ? req.query.token : ''
+  if (!token) return res.status(400).type('text').send('El enlace de verificación no es válido.')
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const result = await client.query(`UPDATE community_accounts SET email_verified_at=NOW(),verification_token_hash=NULL,verification_expires_at=NULL
+      WHERE verification_token_hash=$1 AND verification_expires_at>NOW()
+      RETURNING full_name,to_char(birth_date,'YYYY-MM-DD') AS birth_date,phone,email`, [createHash('sha256').update(token).digest('hex')])
+    const account = result.rows[0]
+    if (!account) { await client.query('ROLLBACK'); return res.status(400).type('text').send('El enlace venció o ya fue utilizado. Vuelve a registrarte o solicita otro enlace.') }
+    await notifyOwner('Nuevo registro de Aleo Huellitas', `Se verificó una cuenta nueva.\n\nNombre: ${account.full_name}\nFecha de nacimiento: ${account.birth_date}\nTeléfono: ${account.phone}\nCorreo: ${account.email}\n\nLa contraseña no se incluye en este aviso.`)
+    await client.query('COMMIT')
+    res.type('html').send('<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Cuenta confirmada</title><body style="font-family:Arial,sans-serif;padding:40px;color:#355b46"><h1>Correo confirmado</h1><p>Tu cuenta ya está activa. Regresa a Aleo Huellitas e inicia sesión.</p><a href="/">Volver a Aleo Huellitas</a></body></html>')
+  } catch (error) { await client.query('ROLLBACK'); next(error) } finally { client.release() }
+})
 const loginSchema = z.object({ email: z.email().max(254).transform(value => value.trim().toLowerCase()), password: z.string().min(1).max(128) })
 app.post('/api/auth/login', async (req, res, next) => {
   const parsed = loginSchema.safeParse(req.body)
   if (!parsed.success) return res.status(400).json({ error: 'Escribe un correo y contraseña válidos.' })
   try {
-    const result = await pool.query('SELECT id,email,password_hash,full_name FROM community_accounts WHERE email=$1', [parsed.data.email])
+    const result = await pool.query('SELECT id,email,password_hash,full_name,email_verified_at FROM community_accounts WHERE email=$1', [parsed.data.email])
     const account = result.rows[0]
     if (!account || !(await bcrypt.compare(parsed.data.password, account.password_hash))) return res.status(401).json({ error: 'Correo o contraseña incorrectos.' })
+    if (!account.email_verified_at) return res.status(403).json({ error: 'Confirma tu correo desde el enlace de verificación antes de iniciar sesión.' })
     setAccountCookie(res, signAccountSession(account.id, account.email))
     res.json({ account: { id: account.id, fullName: account.full_name, email: account.email } })
   } catch (error) { next(error) }
@@ -234,4 +258,4 @@ async function start() {
   app.listen(port, '0.0.0.0', () => console.log(`Aleo Huellitas API listening on ${port}`))
 }
 
-if (!process.env.NETLIFY) start().catch(error => { console.error(error.message); process.exit(1) })
+if (!serverlessEnvironment) start().catch(error => { console.error(error.message); process.exit(1) })

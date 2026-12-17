@@ -20,5 +20,8 @@ CREATE TABLE IF NOT EXISTS community_accounts (
   email TEXT NOT NULL UNIQUE CHECK (char_length(email) <= 254),
   password_hash TEXT NOT NULL,
   privacy_consent_at TIMESTAMPTZ NOT NULL,
+  email_verified_at TIMESTAMPTZ,
+  verification_token_hash TEXT,
+  verification_expires_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

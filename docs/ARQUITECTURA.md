@@ -2,7 +2,7 @@
 
 ## Estado actual
 
-La app combina React + TypeScript + Vite con API Express y PostgreSQL. La API guarda campañas, ofrece lectura pública de campañas próximas y protege la lectura/escritura administrativa con una sesión temporal. El panel de fechas está en `/admin.html`. Si API no responde, el editor opera de forma local y avisa que no sincroniza. Los formularios de reportes, adopción y artículos aún sólo muestran mensajes; no guardan ni transmiten esos datos. No hay cuentas de adoptantes, mapa, chat, medios remotos, moderación o notificaciones. Las fichas de perritos y necesidades visibles se identifican como ejemplos.
+La app combina React + TypeScript + Vite con API Express, Netlify Functions y PostgreSQL. La API guarda campañas y cuentas comunitarias; el panel de fechas está en `/admin.html`. El registro requiere nombre, fecha de nacimiento, teléfono, correo, contraseña y consentimiento de privacidad, y exige confirmar el correo antes de iniciar sesión. Se guardan hashes de contraseña. Reportes, solicitudes y ofertas de artículos envían por correo los datos escritos en el formulario; no existe una bandeja interna ni SMS. Se retiraron los perros y necesidades de muestra. El catálogo queda vacío hasta contar con fichas reales. El aviso de privacidad informa que su domicilio postal y retención deben confirmarse antes de abrir el registro público.
 
 ## Arquitectura objetivo
 
@@ -10,11 +10,11 @@ La app combina React + TypeScript + Vite con API Express y PostgreSQL. La API gu
 Navegador
       │ HTTPS + sesión temporal de administrador
 Frontend React / Vite
-      │ API Express validada con Zod
-PostgreSQL (campañas/fechas)   Módulos comunitarios pendientes
+      │ Netlify Function (Express + Zod)
+PostgreSQL (campañas, cuentas) ── Resend (correo transaccional)
 ```
 
-PostgreSQL es la fuente de verdad. Las acciones sensibles se autorizan también en el servidor y en la base de datos; ocultar botones en el navegador no constituye control de acceso. Las ubicaciones privadas se guardan separadas de la ubicación pública aproximada. No se almacenan donaciones monetarias.
+PostgreSQL es la fuente de verdad para campañas y cuentas. Los envíos comunitarios se notifican por correo, no se guardan como una bandeja de trabajo. El correo incluye los datos de contacto enviados y nunca la contraseña. El backend tiene validación, límites de frecuencia y sesiones firmadas. Las ubicaciones se solicitan como aproximadas. No se almacenan donaciones monetarias.
 
 ## Dominios y entidades sugeridas
 
@@ -30,7 +30,7 @@ PostgreSQL es la fuente de verdad. Las acciones sensibles se autorizan también 
 | Confianza | `reports`, `moderation_reviews`, `audit_events`, `notifications`, `favorites` | Moderación y bitácora inmutable o append-only para eventos administrativos. |
 | Contenido | `success_stories`, `consents`, `site_settings` | Guardar consentimiento de publicación de imagen y testimonio. |
 
-Los registros publicables necesitan `status`, `created_at`, `updated_at`, `created_by` y, cuando aplique, `reviewed_by` y `reviewed_at`. Los estados solicitados deben modelarse como enumeraciones validadas en el servidor. Borrado y retención deben definirse antes de admitir datos personales. La tabla `campaigns` de esta entrega almacena fechas, hora local, ubicación general, cupo informativo, tipo y estado. El acceso administrativo es una cuenta única definida por variables de entorno; no existe tabla de usuarios o bitácora administrativa todavía.
+Los registros publicables necesitan `status`, `created_at`, `updated_at`, `created_by` y, cuando aplique, `reviewed_by` y `reviewed_at`. Los estados solicitados deben modelarse como enumeraciones validadas en el servidor. Borrado y retención deben definirse antes de admitir más datos personales. La tabla `campaigns` almacena fechas, hora local, ubicación general, cupo, tipo y estado. `community_accounts` contiene perfiles de acceso; el panel administrativo sigue usando una cuenta única configurada por variables de entorno.
 
 ## Permisos
 
@@ -44,25 +44,24 @@ El backend debe derivar los permisos de identidad verificada y rol guardado del 
 
 ## Límites de seguridad necesarios antes de producción
 
-1. Autenticación con confirmación de correo, restablecimiento seguro, protección contra fuerza bruta y sesiones revocables.
-2. RLS de mínimo privilegio y pruebas de acceso cruzado entre usuarios/organizaciones.
-3. Validación de tipos, tamaño y contenido de archivos en servidor; nombres aleatorios, límites y análisis de contenido.
+1. Restablecimiento seguro de contraseña, revocación de sesiones y revisar la política de sesiones de las cuentas comunitarias.
+2. Bandeja privada para envíos, roles, RLS de mínimo privilegio y pruebas de acceso cruzado entre usuarios/organizaciones.
+3. Conectar almacenamiento de imágenes con validación de tipo, tamaño y contenido en servidor; nombres aleatorios, límites y análisis de contenido. Hoy no se suben fotos.
 4. Cifrado en tránsito; cifrado de campos especialmente sensibles; secretos sólo en el proveedor y nunca en el frontend.
 5. No exponer domicilios, teléfonos, coordenadas exactas o metadatos EXIF en vistas públicas. Redactar EXIF al procesar imágenes.
 6. Límites de frecuencia, CAPTCHA adaptable y mecanismos de bloqueo/denuncia.
 7. Moderación automática sólo como filtro inicial; revisión humana para publicaciones sensibles y decisiones de adopción.
 8. Bitácora de decisiones administrativas, política de retención, respaldos y procedimiento de recuperación.
 9. Consentimiento explícito y revocable para testimonios/fotografías de historias de éxito.
-10. Términos, privacidad, reglas de comunidad y revisión legal local antes del lanzamiento.
+10. Confirmar domicilio postal del responsable, retención, canal ARCO y términos antes de abrir el registro público.
 
 ## Ruta de implementación pendiente
 
-1. Confirmar políticas de operación, privacidad, retención y proceso de verificación.
-2. Provisionar backend, PostgreSQL, almacenamiento privado, correo y dominios; agregar secretos por ambiente.
-3. Implementar migraciones, roles, RLS, autenticación y auditoría.
-4. Conectar publicaciones y medios; revisión/moderación; búsqueda geográfica con ubicación aproximada.
-5. Implementar adopciones, campañas y registro, necesidades y ofertas materiales.
-6. Implementar conversaciones, denuncias, notificaciones y panel administrativo.
-7. Agregar mapa con geoprivacidad, PWA y SEO para publicaciones públicas aprobadas.
-8. Ejecutar pruebas unitarias, integración, autorización, carga/archivos, accesibilidad, móvil y recuperación de respaldos.
-9. Configurar despliegue, HTTPS, dominio, correo, alertas y manuales operativos; verificar el despliegue antes de anunciar disponibilidad.
+1. Completar aviso de privacidad, proceso ARCO y retención de datos.
+2. Conectar Netlify y crear PostgreSQL en Neon; configurar Resend y secretos por ambiente.
+3. Conectar almacenamiento de fotos y terminar moderación/aprobación de publicaciones.
+4. Implementar bandeja administrativa, adopciones, campañas y cupos, necesidades/ofertas y registro a eventos.
+5. Implementar conversaciones, denuncias, notificaciones y roles administrativos.
+6. Agregar mapa con geoprivacidad, PWA y SEO para publicaciones públicas aprobadas.
+7. Ejecutar pruebas unitarias, integración, autorización, carga/archivos, accesibilidad, móvil y recuperación de respaldos.
+8. Verificar despliegue, configuración de correo y enlaces públicos antes de anunciar disponibilidad.
