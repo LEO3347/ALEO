@@ -2,7 +2,7 @@ services:
   - type: web
     name: aleo-huellitas
     runtime: docker
-    plan: 0.5c-512mb
+    plan: free
     region: ohio
     dockerfilePath: ./Dockerfile
     healthCheckPath: /api/health
@@ -27,7 +27,7 @@ databases:
   - name: aleo-huellitas-db
     databaseName: aleo_huellitas
     user: aleo_app
-    plan: 0.1c-256mb
+    plan: free
     region: ohio
     postgresMajorVersion: "17"
     diskSizeGB: 1
